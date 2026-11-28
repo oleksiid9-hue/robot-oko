@@ -1,0 +1,670 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Робот-око · тест</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: one-screen HUD — full-bleed 3D stage, thin top bar, control strip at the bottom */
+  :root {
+    --bg: #07090a;
+    --panel: #0d1210;
+    --line: #1c2a22;
+    --fg: #e9f2ec;
+    --muted: #7f9488;
+    --green: #3dff7a;
+    --red: #ff3b30;
+    --amber: #ffb020;
+    --magenta: #c04dff;
+    --font-display: "Unbounded", "Arial Black", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    overflow: hidden;
+  }
+  .app { position: relative; height: 100%; display: flex; flex-direction: column; }
+  /* the robot gets its own area between the header and the controls, so it is centred in what is visible */
+  .stage-wrap { position: relative; flex: 1; min-height: 220px; }
+  #stage { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+
+  .bar, .dock {
+    position: relative; z-index: 2;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    pointer-events: none;
+  }
+  .bar { padding-block: 14px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, transparent); }
+  .brand { font-family: var(--font-display); font-weight: 800; font-size: 18px; letter-spacing: .02em; }
+  .brand b { color: var(--green); }
+  .tag { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+
+  .spacer { flex: 1; }
+
+  .dock { padding-block: 14px 18px; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; justify-content: space-between; }
+  .readout { display: grid; grid-template-columns: auto auto; gap: 4px 14px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+  .readout span:nth-child(odd) { color: var(--muted); }
+  .readout span:nth-child(even) { color: var(--green); }
+  .meter { width: 120px; height: 6px; background: var(--line); align-self: center; position: relative; }
+  .meter i { position: absolute; inset: 0 auto 0 0; width: 0%; background: var(--red); transition: width .1s linear; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; pointer-events: auto; }
+  .state {
+    font-size: 12px; letter-spacing: .14em; text-transform: uppercase;
+    padding: 8px 12px; border: 1px solid var(--green); color: var(--green);
+    min-width: 168px; text-align: center;
+    transition: color .2s, border-color .2s, background .2s;
+  }
+  .state.angry { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+  .state.warn { color: var(--amber); border-color: var(--amber); }
+  button {
+    font: 600 13px/1 var(--font-mono); letter-spacing: .06em;
+    padding: 11px 16px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+    cursor: pointer; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  }
+  button:hover { border-color: var(--green); color: var(--green); }
+  button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+  button.primary { background: var(--green); color: #04100a; border-color: var(--green); }
+  button.primary:hover { color: #04100a; filter: brightness(1.1); }
+  button[aria-pressed="true"] { border-color: var(--red); color: var(--red); }
+
+  .hint { font-size: 12px; color: var(--muted); max-width: 46ch; line-height: 1.6; }
+  .hint strong { color: var(--fg); font-weight: 600; }
+
+  .corner { position: absolute; z-index: 1; width: 26px; height: 26px; border-color: var(--green); border-style: solid; opacity: .7; pointer-events: none; }
+  .c1 { top: 14px; left: max(16px, env(safe-area-inset-left, 0px)); border-width: 2px 0 0 2px; }
+  .c2 { top: 14px; right: max(16px, env(safe-area-inset-right, 0px)); border-width: 2px 2px 0 0; }
+  .c3 { bottom: 14px; left: max(16px, env(safe-area-inset-left, 0px)); border-width: 0 0 2px 2px; }
+  .c4 { bottom: 14px; right: max(16px, env(safe-area-inset-right, 0px)); border-width: 0 2px 2px 0; }
+  .fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; z-index: 1; text-align: center; padding: 24px; }
+
+  @media (max-width: 560px) {
+    .meter { width: 90px; }
+    .state { min-width: 0; }
+  }
+</style>
+
+<div class="app">
+  <header class="bar">
+    <div class="brand">OLEKSII<b>.</b>DEV</div>
+    <div class="tag">Робот-01 · тест поведінки</div>
+  </header>
+  <div class="stage-wrap">
+    <canvas id="stage" aria-label="3D-робот, який стежить за курсором"></canvas>
+    <div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+    <div class="fallback" id="fallback" hidden>Не вдалося запустити 3D у цьому браузері.</div>
+  </div>
+  <footer class="dock">
+    <div class="readout" aria-live="polite">
+      <span>Поворот</span><span id="ro-angle">0° / 0°</span>
+      <span>Злість</span><span class="meter"><i id="ro-anger"></i></span>
+      <span>Ціль</span><span id="ro-target">курсор</span>
+    </div>
+    <p class="hint">Розізлити: <strong>різко потруси мишкою</strong> туди-сюди або <strong>двічі клацни по роботу</strong>.<br>Заспокоїти: <strong>повільно погладь його курсором</strong>, прибери мишку зі сторінки або просто зачекай.</p>
+    <div class="controls">
+      <div class="state" id="state">Стан: спокій</div>
+      <button id="btn-anger">Розізлити</button>
+      <button id="btn-calm" class="primary">Заспокоїти</button>
+    </div>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+(function () {
+  if (!window.THREE) { document.getElementById('fallback').hidden = false; return; }
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const COLORS = {
+    bg: 0x07090a,
+    calm: new THREE.Color(0x3dff7a),
+    angry: new THREE.Color(0xff2a1f),
+    amber: new THREE.Color(0xffb020),
+    seam: new THREE.Color(0x2bff6e),
+    magenta: 0xc04dff,
+  };
+
+  const canvas = document.getElementById('stage');
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  } catch (e) { document.getElementById('fallback').hidden = false; return; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+  camera.position.set(0, 0.15, 6.2);
+
+  /* ---------- background grid (screen-space texture, like the site) ---------- */
+  const gridCanvas = document.createElement('canvas');
+  const gridTex = new THREE.CanvasTexture(gridCanvas);
+  gridTex.encoding = THREE.sRGBEncoding;
+  scene.background = gridTex;
+  let gridRGB = '61,255,122', gridW = 0, gridH = 0;
+  function drawGrid(w, h) {
+    gridW = w; gridH = h;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    gridCanvas.width = Math.round(w * dpr); gridCanvas.height = Math.round(h * dpr);
+    const g = gridCanvas.getContext('2d');
+    g.scale(dpr, dpr);
+    g.fillStyle = '#07090a'; g.fillRect(0, 0, w, h);
+    const glow = g.createRadialGradient(w / 2, h * 0.48, 10, w / 2, h * 0.48, Math.max(w, h) * 0.6);
+    glow.addColorStop(0, 'rgba(' + gridRGB + ',0.07)');
+    glow.addColorStop(0.5, 'rgba(192,77,255,0.03)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(' + gridRGB + ',0.07)'; g.lineWidth = 1;
+    const step = 48;
+    for (let x = (w / 2) % step; x < w; x += step) { g.beginPath(); g.moveTo(x + .5, 0); g.lineTo(x + .5, h); g.stroke(); }
+    for (let y = (h / 2) % step; y < h; y += step) { g.beginPath(); g.moveTo(0, y + .5); g.lineTo(w, y + .5); g.stroke(); }
+    gridTex.needsUpdate = true;
+  }
+
+  /* ---------- environment for metal reflections ---------- */
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 8), new THREE.MeshBasicMaterial({ color: 0x050607, side: THREE.BackSide })));
+  function softbox(color, w, h, pos) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+    m.position.copy(pos); m.lookAt(0, 0, 0); envScene.add(m);
+  }
+  softbox(0x9a9a9a, 5, 1.5, new THREE.Vector3(2, 6, 4));
+  softbox(0xb040ff, 3, 6, new THREE.Vector3(-7, 1, 1));
+  softbox(0x30ff70, 6, 3, new THREE.Vector3(0, -6, 2));
+  softbox(0x888888, 4, 4, new THREE.Vector3(5, 0, 5));
+  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+
+  /* ---------- lights ---------- */
+  scene.add(new THREE.AmbientLight(0xffffff, 0.12));
+  const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(3, 4, 5); scene.add(key);
+  const rim = new THREE.DirectionalLight(COLORS.magenta, 2.2); rim.position.set(-5, 2, -2); scene.add(rim);
+  const under = new THREE.PointLight(0x3dff7a, 0.9, 5, 2); under.position.set(0, -2.1, 0.8); scene.add(under);
+  const eyeLight = new THREE.PointLight(0x3dff7a, 1.2, 3, 2); scene.add(eyeLight);
+
+  /* ---------- robot ---------- */
+  const R = 1;
+  const root = new THREE.Group(); scene.add(root);
+  const head = new THREE.Group(); root.add(head);
+
+  const shellMat = new THREE.MeshPhysicalMaterial({ color: 0x0e1011, metalness: 0.45, roughness: 0.48, clearcoat: 0.4, clearcoatRoughness: 0.35, envMapIntensity: 0.4 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x070809, metalness: 0.6, roughness: 0.35, envMapIntensity: 0.45 });
+  const seamMat = new THREE.MeshBasicMaterial({ color: COLORS.seam.clone(), toneMapped: false });
+  const grooveMat = new THREE.MeshStandardMaterial({ color: 0x020303, metalness: 0.2, roughness: 0.8 });
+
+  // shell with a round opening at the front for the eye (opening faces +Z)
+  const EYE_OPEN = Math.acos(0.86);
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64, 0, Math.PI * 2, EYE_OPEN, Math.PI - EYE_OPEN), shellMat);
+  shell.rotation.x = Math.PI / 2;
+  head.add(shell);
+
+  function sph(latDeg, lonDeg, r) {
+    const la = THREE.MathUtils.degToRad(latDeg), lo = THREE.MathUtils.degToRad(lonDeg);
+    return new THREE.Vector3(r * Math.cos(la) * Math.sin(lo), r * Math.sin(la), r * Math.cos(la) * Math.cos(lo));
+  }
+  function arc(points, radius, mat) {
+    const curve = new THREE.CatmullRomCurve3(points.map(([la, lo]) => sph(la, lo, R + 0.004)));
+    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, radius, 8, false), mat);
+    head.add(m); return m;
+  }
+  function path(lat0, lon0, lat1, lon1, n = 14) {
+    const pts = [];
+    for (let i = 0; i <= n; i++) { const t = i / n; pts.push([lat0 + (lat1 - lat0) * t, lon0 + (lon1 - lon0) * t]); }
+    return pts;
+  }
+  // dark panel grooves
+  arc(path(-38, -150, -38, 150, 40), 0.008, grooveMat);
+  arc(path(62, -180, 62, 180, 40), 0.008, grooveMat);
+  arc(path(-60, -48, 60, -48, 20), 0.008, grooveMat);
+  arc(path(-60, 62, 50, 62, 20), 0.008, grooveMat);
+  // glowing seams (body colour never changes)
+  arc(path(-36, -38, -30, 46, 20), 0.016, seamMat);     // "smile" under the eye
+  arc(path(-12, -50, 48, -42, 16), 0.014, seamMat);     // left vertical
+  arc(path(55, -20, 46, 55, 16), 0.012, seamMat);       // top
+  arc(path(-48, 66, -8, 70, 12), 0.012, seamMat);       // lower right
+  arc(path(10, 120, -30, 140, 12), 0.012, seamMat);     // back right
+  arc(path(20, -120, -25, -135, 12), 0.012, seamMat);   // back left
+
+  // side ports
+  const portDiscs = [];
+  function port(lonDeg) {
+    const g = new THREE.Group();
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.12, 48), darkMat);
+    rim.rotation.x = Math.PI / 2; g.add(rim);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.02, 12, 48), seamMat); ring.position.z = 0.062; g.add(ring);
+    const discMat = new THREE.MeshBasicMaterial({ color: COLORS.seam.clone().multiplyScalar(0.75), toneMapped: false }); portDiscs.push(discMat);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.13, 40), discMat);
+    disc.position.z = 0.061; g.add(disc);
+    const p = sph(0, lonDeg, R - 0.03); g.position.copy(p);
+    g.lookAt(p.clone().multiplyScalar(2));
+    head.add(g);
+  }
+  port(-82); port(82);
+
+  // LEDs to the right of the eye
+  const ledMat = new THREE.MeshBasicMaterial({ color: COLORS.seam.clone(), toneMapped: false });
+  [[8, 40], [-2, 41], [-11, 41]].forEach(([la, lo]) => {
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), ledMat);
+    led.position.copy(sph(la, lo, R + 0.005)); head.add(led);
+  });
+
+  /* ---------- eye ---------- */
+  const EYE_Z = 0.86;
+  const eye = new THREE.Group(); eye.position.z = EYE_Z; head.add(eye);
+  const socketR = Math.sqrt(R * R - EYE_Z * EYE_Z) - 0.01;
+  const socketRim = new THREE.Mesh(new THREE.TorusGeometry(socketR, 0.055, 24, 96), darkMat);
+  socketRim.position.z = 0.005; eye.add(socketRim);
+  const recess = new THREE.Mesh(new THREE.CircleGeometry(socketR, 64), new THREE.MeshStandardMaterial({ color: 0x030404, roughness: 0.6, metalness: 0.4 }));
+  eye.add(recess);
+  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.012, 12, 80), darkMat);
+  innerRing.position.z = 0.01; eye.add(innerRing);
+
+  function irisTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d');
+    const cx = 256, cy = 256;
+    const base = g.createRadialGradient(cx, cy, 30, cx, cy, 250);
+    base.addColorStop(0, '#ffffff'); base.addColorStop(0.35, '#e6e6e6'); base.addColorStop(0.8, '#9a9a9a'); base.addColorStop(0.95, '#3a3a3a'); base.addColorStop(1, '#111');
+    g.fillStyle = base; g.beginPath(); g.arc(cx, cy, 256, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 260; i++) {
+      const a = Math.random() * Math.PI * 2, r0 = 60 + Math.random() * 40, r1 = 170 + Math.random() * 70;
+      g.strokeStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '60,60,60'},${0.15 + Math.random() * 0.35})`;
+      g.lineWidth = 1 + Math.random() * 2;
+      g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
+    }
+    g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 14; g.beginPath(); g.arc(cx, cy, 246, 0, Math.PI * 2); g.stroke();
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+  const lid = new THREE.Group(); lid.position.z = 0.014; eye.add(lid);        // scaled for blinking
+  const irisMat = new THREE.MeshBasicMaterial({ map: irisTexture(), color: COLORS.calm.clone(), toneMapped: false });
+  const iris = new THREE.Mesh(new THREE.CircleGeometry(0.36, 64), irisMat); lid.add(iris);
+  const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.135, 48), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  pupil.position.z = 0.004; lid.add(pupil);
+  const pupilRing = new THREE.Mesh(new THREE.RingGeometry(0.135, 0.16, 48), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }));
+  pupilRing.position.z = 0.003; lid.add(pupilRing);
+  const glint = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  glint.position.set(0.12, 0.13, 0.02); lid.add(glint);
+  const glint2 = new THREE.Mesh(new THREE.CircleGeometry(0.018, 16), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+  glint2.position.set(-0.1, -0.12, 0.02); lid.add(glint2);
+  // rings that spread out from the eye while the robot is being petted
+  const purrRings = [0, 1, 2].map(() => {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.575, 96), new THREE.MeshBasicMaterial({ color: COLORS.calm, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    ring.position.z = 0.16; eye.add(ring); return ring;
+  });
+
+  // angry shock waves: red rings whose edge is torn and jittering (rebuilt every frame)
+  const RAGE_SEG = 160;
+  const rageRings = [0, 1, 2].map((i) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((RAGE_SEG + 1) * 2 * 3), 3));
+    const idx = [];
+    for (let s = 0; s < RAGE_SEG; s++) { const a = s * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: COLORS.angry, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    mesh.position.z = 0.17; mesh.userData.seed = Math.random() * 100 + i * 17;
+    eye.add(mesh); return mesh;
+  });
+  function updateRage(mesh, base, width, t, energy) {
+    const pos = mesh.geometry.attributes.position.array;
+    const sd = mesh.userData.seed;
+    for (let s = 0; s <= RAGE_SEG; s++) {
+      const a = (s / RAGE_SEG) * Math.PI * 2;
+      // uneven wave: a few sines at odd frequencies + small random spikes
+      let wob = 0.045 * Math.sin(5 * a + t * 9 + sd)
+              + 0.03 * Math.sin(11 * a - t * 13 + sd * 2)
+              + 0.018 * Math.sin(23 * a + t * 21);
+      if (Math.random() < 0.08) wob += (Math.random() - 0.3) * 0.09;
+      const r = base + wob * energy;
+      const w = width * (0.6 + 0.8 * Math.abs(Math.sin(7 * a + t * 5 + sd)));
+      const c = Math.cos(a), sn = Math.sin(a), k = s * 6;
+      pos[k] = c * r; pos[k + 1] = sn * r; pos[k + 2] = 0;
+      pos[k + 3] = c * (r + w); pos[k + 4] = sn * (r + w); pos[k + 5] = 0;
+    }
+    mesh.geometry.attributes.position.needsUpdate = true;
+  }
+  // glass lens over the eye
+  const lens = new THREE.Mesh(
+    new THREE.SphereGeometry(0.62, 48, 24, 0, Math.PI * 2, 0, 0.7),
+    new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.08, clearcoat: 1, envMapIntensity: 2 })
+  );
+  lens.rotation.x = Math.PI / 2; lens.position.z = -0.47; // lens left out: it washed the iris to white
+  eyeLight.position.set(0, 0, EYE_Z + 0.5); head.add(eyeLight);
+
+  // glow under the robot
+  const shadowCanvas = document.createElement('canvas'); shadowCanvas.width = shadowCanvas.height = 128;
+  (function () {
+    const g = shadowCanvas.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  })();
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.7), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), color: COLORS.calm.clone(), transparent: true, depthWrite: false }));
+  shadow.position.set(0, -1.55, 0); scene.add(shadow);
+
+  /* ---------- post: bloom ---------- */
+  let composer = null, bloom = null;
+  if (THREE.EffectComposer && THREE.UnrealBloomPass) {
+    composer = new THREE.EffectComposer(renderer);
+    composer.addPass(new THREE.RenderPass(scene, camera));
+    bloom = new THREE.UnrealBloomPass(new THREE.Vector2(512, 512), 0.7, 0.5, 0.62);
+    composer.addPass(bloom);
+  }
+
+  /* ---------- sizing ---------- */
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setSize(w, h, false);
+    if (composer) composer.setSize(w, h);
+    camera.aspect = w / h;
+    // fit the robot (plus its waves and glow) into the stage on any width or height
+    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const need = 1.75;
+    camera.position.z = Math.max(need / half, need / (half * camera.aspect), 5.6);
+    camera.updateProjectionMatrix();
+    drawGrid(w, h);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ---------- behaviour state ---------- */
+  const pointer = { x: 0, y: 0, has: false, lastMove: -1e9, px: 0, py: 0, pt: 0 };
+  const look = { x: 0, y: 0 };          // smoothed head rotation
+  const pupilOff = { x: 0, y: 0 };
+  let agitation = 0;                    // 0..1.5 builds from shaking / pokes
+  let forced = false;                   // button
+  let angerVis = 0;                     // 0..1 smoothed visual anger
+  let lastProvoke = -1e9;
+  let blinkT = 0, nextBlink = 2 + Math.random() * 3;
+  let flinch = 0;
+  let wander = { x: 0, y: 0, until: 0 };
+  const EVENTS = ['sway', 'spin', 'hop', 'peek', 'sway', 'peek'];
+  const EV_DUR = { sway: 2600, spin: 1300, hop: 900, peek: 2200 };
+  let ev = null, nextEv = performance.now() + 4000 + Math.random() * 5000;
+  // забагато кліків (5 за 2 с) — злиться
+  let clickTimes = [], furyUntil = 0;
+  // злі жести: мотає головою, дивиться спідлоба, загрозливо киває, відвертається, кидається вперед, «кипить»
+  const ANGRY_EV = ['shake', 'glare', 'nod', 'turn', 'lunge', 'boil'];
+  const ANGRY_DUR = { shake: 900, glare: 1300, nod: 650, turn: 1000, lunge: 750, boil: 850 };
+  let aev = null, nextAev = 0, lastAev = '';
+  window.addEventListener('pointerdown', () => {
+    const n = performance.now();
+    clickTimes = clickTimes.filter((c) => n - c < 3000); clickTimes.push(n);
+    const last2s = clickTimes.filter((c) => n - c < 2000).length;
+    if (last2s >= 5) { agitation = 1.4; lastProvoke = n; flinch = 0.8; }
+    // забагато клацань (9 за 3 с) — лютує і не відходить ~5 с
+    if (clickTimes.length >= 9) { furyUntil = n + 5000; agitation = 1.5; lastProvoke = n; flinch = 1; clickTimes = []; }
+  }, true);
+
+  const stateEl = document.getElementById('state');
+  const btn = document.getElementById('btn-anger');
+  const roAngle = document.getElementById('ro-angle');
+  const roAnger = document.getElementById('ro-anger');
+  const roTarget = document.getElementById('ro-target');
+
+  // pointer speed is sampled once per frame in tick(), not per mouse event
+  let speed = 0, lastPX = null, lastPY = 0, lastSign = 0, flips = [];
+  let outside = false, happy = 0;
+  function onMove(e) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+    pointer.cx = e.clientX; pointer.cy = e.clientY;
+    pointer.has = true; pointer.lastMove = performance.now();
+    outside = false;
+  }
+  window.addEventListener('pointermove', onMove, { passive: true });
+  window.addEventListener('pointerdown', onMove, { passive: true });
+  document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) { outside = true; lastPX = null; } });
+  document.addEventListener('mouseleave', () => { outside = true; lastPX = null; });
+
+  const ray = new THREE.Raycaster();
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const v = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1));
+    ray.setFromCamera(v, camera);
+    if (ray.intersectObjects(head.children, true).length) {
+      // one poke = annoyed, two quick pokes = angry
+      agitation = Math.min(1.5, agitation + 0.55); lastProvoke = performance.now(); flinch = 1;
+    }
+  });
+
+  btn.addEventListener('click', () => {
+    agitation = 1.4; lastProvoke = performance.now(); flinch = 0.8;
+  });
+  document.getElementById('btn-calm').addEventListener('click', () => {
+    agitation = 0; happy = 1;
+  });
+
+  /* ---------- loop ---------- */
+  const clock = new THREE.Clock();
+  const tmpColor = new THREE.Color();
+  let lastLabel = '', lastTheme = '', lastGridLevel = 0;
+
+  function tick() {
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t = clock.elapsedTime;
+    const now = performance.now();
+
+    // --- pointer speed + shake detection (per frame) ---
+    if (pointer.has && !outside) {
+      if (lastPX !== null) {
+        const vx = (pointer.cx - lastPX) / dt, vy = (pointer.cy - lastPY) / dt;
+        speed += (Math.hypot(vx, vy) - speed) * Math.min(1, dt * 10);
+        if (Math.abs(vx) > 900) {
+          const s = Math.sign(vx);
+          if (lastSign && s !== lastSign) flips.push(now);
+          lastSign = s;
+        }
+      }
+      lastPX = pointer.cx; lastPY = pointer.cy;
+    } else { speed *= 0.9; }
+    flips = flips.filter((f) => now - f < 1000);
+    if (flips.length >= 4) { agitation = Math.min(1.5, agitation + 0.9); lastProvoke = now; flips = []; flinch = 0.6; }
+
+    // --- petting: slow, gentle movement right over the robot calms it fast ---
+    const cpos = new THREE.Vector3(); head.getWorldPosition(cpos); cpos.project(camera);
+    const rect = canvas.getBoundingClientRect();
+    const scx = (cpos.x + 1) / 2 * rect.width + rect.left, scy = (1 - cpos.y) / 2 * rect.height + rect.top;
+    const rPx = R / (camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * rect.height / 2;
+    const overRobot = pointer.has && !outside && Math.hypot(pointer.cx - scx, pointer.cy - scy) < rPx * 1.05;
+    const petting = overRobot && now - pointer.lastMove < 300 && speed > 20 && speed < 550;
+    happy += ((petting ? 1 : 0) - happy) * Math.min(1, dt * (petting ? 2.5 : 1.2));
+
+    // --- calming ---
+    const sinceProvoke = now - lastProvoke;
+    let calmRate = sinceProvoke > 700 ? 1.5 : 0;            // швидко приходить у себе
+    const furious = now < furyUntil;
+    if (outside) calmRate = Math.max(calmRate, 0.9);         // cursor left the page: no threat
+    if (petting) calmRate = Math.max(calmRate, 1.1);         // being petted
+    if (furious) { calmRate = 0; agitation = Math.max(agitation, 1.3); }
+    agitation = Math.max(0, Math.min(1.5, agitation - dt * calmRate));
+    const angerTarget = Math.min(1, agitation);
+    angerVis += (angerTarget - angerVis) * Math.min(1, dt * (angerTarget > angerVis ? 6 : 4));
+    const angry = angerVis > 0.5;
+
+    // випадкові івенти раз на 7–16 с: погойдатись, крутнутись, підстрибнути, зазирнути вбік
+    let evX = 0, evY = 0, evRoll = 0, evYaw = 0, evPitch = 0, evLook = 0;
+    if (!reduceMotion) {
+      if (!ev && now > nextEv && angerVis < 0.2) {
+        const type = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+        ev = { type, t0: now, dur: EV_DUR[type], dir: Math.random() < 0.5 ? -1 : 1 };
+      }
+      if (ev) {
+        const p = (now - ev.t0) / ev.dur;
+        if (p >= 1 || angerVis > 0.5) { ev = null; nextEv = now + 7000 + Math.random() * 9000; }
+        else {
+          const env = Math.sin(p * Math.PI);
+          if (ev.type === 'sway') { evX = Math.sin(p * Math.PI * 3) * 0.2 * env; evRoll = -Math.sin(p * Math.PI * 3) * 0.22 * env; }
+          if (ev.type === 'spin') { const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; evYaw = e * Math.PI * 2 * ev.dir; }
+          if (ev.type === 'hop') { evY = Math.abs(Math.sin(p * Math.PI * 2)) * 0.2 * (1 - p * 0.4); evPitch = Math.sin(p * Math.PI * 2) * 0.15; }
+          if (ev.type === 'peek') evLook = Math.min(1, env * 1.6);
+        }
+      }
+    }
+
+    // where to look
+    let tx, ty;
+    const idle = !pointer.has || outside || now - pointer.lastMove > 4000;
+    if (idle) {
+      if (now > wander.until) {
+        wander = { x: (Math.random() * 2 - 1) * 0.7, y: (Math.random() * 2 - 1) * 0.5, until: now + 1200 + Math.random() * 2200 };
+      }
+      tx = wander.x; ty = wander.y;
+      roTarget.textContent = 'огляд';
+    } else {
+      // pointer relative to the robot on screen
+      const centerY = 0.05;
+      tx = THREE.MathUtils.clamp(pointer.x, -1.2, 1.2);
+      ty = THREE.MathUtils.clamp(pointer.y - centerY, -1.2, 1.2);
+      roTarget.textContent = 'курсор';
+    }
+    if (evLook > 0) { tx = THREE.MathUtils.lerp(tx, ev.dir * 1.1, evLook); ty = THREE.MathUtils.lerp(ty, -0.6, evLook); }
+    const maxYaw = 0.75, maxPitch = 0.55;
+    const wantYaw = tx * maxYaw, wantPitch = -ty * maxPitch;
+    const follow = angry ? 10 : 4.5;
+    look.x += (wantPitch - look.x) * Math.min(1, dt * follow);
+    look.y += (wantYaw - look.y) * Math.min(1, dt * follow);
+
+    // float + tremble
+    const amp = reduceMotion ? 0.02 : 0.09;
+    root.position.y = Math.sin(t * 1.3) * amp * (1 - angerVis * 0.5) + (reduceMotion ? 0 : happy * 0.035 * Math.abs(Math.sin(t * 7))) + evY;
+    root.position.x = evX;
+    // повільно повертається навколо своєї осі туди-сюди (~±17°)
+    root.rotation.y = reduceMotion ? 0 : Math.sin(t * 0.42) * 0.3 * (1 - angerVis * 0.7);
+    let jx = 0, jy = 0;
+    if (!reduceMotion && angerVis > 0.05) {
+      jx = (Math.random() - 0.5) * 0.02 * angerVis; jy = (Math.random() - 0.5) * 0.02 * angerVis;
+    }
+    flinch = Math.max(0, flinch - dt * 3);
+    head.position.set(jx, jy, -flinch * 0.25);
+    head.rotation.x = look.x + Math.sin(t * 0.9) * 0.03;
+    head.rotation.y = look.y;
+    head.rotation.z = -look.y * 0.12 + Math.sin(t * 0.7) * 0.02 + evRoll;
+    head.rotation.y += evYaw; head.rotation.x += evPitch;
+    let aYaw = 0, aPitch = 0, aRoll = 0, aZ = 0, aY = 0, aLid = 1;
+    if (!reduceMotion && angerVis > 0.5) {
+      if (!aev && now > nextAev) {
+        let type; do { type = ANGRY_EV[Math.floor(Math.random() * ANGRY_EV.length)]; } while (type === lastAev);
+        lastAev = type; aev = { type, t0: now, dur: ANGRY_DUR[type], dir: Math.random() < 0.5 ? -1 : 1 };
+      }
+      if (aev) {
+        const p = (now - aev.t0) / aev.dur;
+        if (p >= 1) { aev = null; nextAev = now + (furious ? 250 : 500) + Math.random() * (furious ? 500 : 1000); }
+        else {
+          const w0 = Math.min(1, p / 0.12, (1 - p) / 0.12), w = w0 * w0 * (3 - 2 * w0);
+          if (aev.type === 'shake') aYaw = Math.sin(p * Math.PI * 2 * 3.5) * 0.4 * (1 - p * 0.6) * w;
+          if (aev.type === 'glare') { aPitch = 0.34 * w; aY = -0.07 * w; aLid = 1 - 0.35 * w; aRoll = Math.sin(t * 38) * 0.02 * w; }
+          if (aev.type === 'nod') aPitch = Math.sin(p * Math.PI * 2 * 2) * 0.26 * w;
+          if (aev.type === 'turn') { aYaw = -0.9 * aev.dir * w; aRoll = 0.14 * aev.dir * w; }
+          if (aev.type === 'lunge') aZ = p < 0.25 ? -0.16 * Math.sin(p / 0.25 * Math.PI) : 0.45 * Math.sin((p - 0.25) / 0.75 * Math.PI);
+          if (aev.type === 'boil') aRoll = Math.sin(p * Math.PI * 2 * 3.5) * 0.13 * w;
+        }
+      }
+    } else aev = null;
+    head.rotation.x += aPitch; head.rotation.y += aYaw; head.rotation.z += aRoll;
+    head.position.z += aZ; root.position.y += aY;
+    root.rotation.z = reduceMotion ? 0 : (Math.sin(t * 8.5) * 0.05 + Math.sin(t * 13.1) * 0.02) * angerVis;
+    shadow.scale.setScalar(1 - root.position.y * 0.8);
+    shadow.material.opacity = 0.9 - root.position.y * 2;
+
+    // pupil darts a little further than the head turns
+    pupilOff.x += (tx * 0.07 - pupilOff.x) * Math.min(1, dt * 12);
+    pupilOff.y += (ty * 0.07 - pupilOff.y) * Math.min(1, dt * 12);
+    pupil.position.x = pupilRing.position.x = pupilOff.x;
+    pupil.position.y = pupilRing.position.y = pupilOff.y;
+
+    // pupil shape: round & curious when calm, cat slit when angry
+    const near = pointer.has && !idle ? 1 - Math.min(1, Math.hypot(pointer.x, pointer.y - 0.05) / 0.5) : 0;
+    const dilate = 1 + (near * 0.3 + happy * 0.35) * (1 - angerVis);
+    const slit = THREE.MathUtils.smoothstep(angerVis, 0.4, 0.85);
+    const sx = THREE.MathUtils.lerp(dilate, 0.24, slit);
+    const sy = THREE.MathUtils.lerp(dilate, 1.95, slit);
+    pupil.scale.set(sx, sy, 1); pupilRing.scale.set(sx, sy, 1);
+
+    // blink (never while furious)
+    blinkT += dt;
+    let lidScale = 1;
+    if (blinkT > nextBlink && angerVis < 0.3) {
+      const p = (blinkT - nextBlink) / 0.16;
+      if (p >= 1) { blinkT = 0; nextBlink = 2.5 + Math.random() * 4; }
+      else lidScale = Math.max(0.05, Math.abs(1 - 2 * p));
+    }
+    lid.scale.y = Math.min(lidScale, aLid);
+
+    // eye colour + glow
+    // green → amber (on guard) → red (angry)
+    if (angerVis < 0.5) tmpColor.copy(COLORS.calm).lerp(COLORS.amber, angerVis * 2);
+    else tmpColor.copy(COLORS.amber).lerp(COLORS.angry, (angerVis - 0.5) * 2);
+    const pulse = angerVis > 0.5 ? 1 + Math.sin(t * 14) * 0.18 : 1 + Math.sin(t * 2) * 0.06 + happy * 0.12;
+
+    // purr rings spread from the eye while being petted
+    purrRings.forEach((ring, i) => {
+      const ph = (t * 0.9 + i / purrRings.length) % 1;
+      ring.scale.setScalar(1 + ph * 0.55);
+      ring.material.opacity = (1 - ph) * happy * 0.8 * (1 - THREE.MathUtils.smoothstep(angerVis, 0.2, 0.5));
+    });
+
+    // angry: torn red shock waves, faster and uneven
+    const rage = THREE.MathUtils.smoothstep(angerVis, 0.45, 0.8);
+    rageRings.forEach((ring, i) => {
+      if (rage < 0.01) { ring.visible = false; return; }
+      ring.visible = true;
+      const ph = (t * 1.6 + i / rageRings.length) % 1;
+      updateRage(ring, 0.56 + ph * 0.42, 0.012 + 0.014 * (1 - ph), t, 0.6 + rage * 0.8);
+      ring.material.opacity = Math.pow(1 - ph, 1.3) * rage * (0.75 + Math.random() * 0.25);
+    });
+
+    // status chip
+    let label = 'спокій', cls = '';
+    if (angerVis > 0.5) { label = furious ? 'лютує' : 'злий'; cls = 'angry'; }
+    else if (angerVis > 0.18) { label = 'насторожі'; cls = 'warn'; }
+    else if (happy > 0.35) label = 'мурчить';
+    else if (near > 0.3) label = 'цікаво';
+    else if (idle) label = outside ? 'сам собі' : 'оглядається';
+    if (label !== lastLabel) {
+      lastLabel = label;
+      stateEl.textContent = 'Стан: ' + label;
+      stateEl.className = 'state' + (cls ? ' ' + cls : '');
+    }
+    irisMat.color.copy(tmpColor).multiplyScalar(0.95 * pulse);
+    eyeLight.color.copy(tmpColor);
+    eyeLight.intensity = (1.2 + angerVis * 2.2) * pulse;
+    if (bloom) bloom.strength = 0.7 + angerVis * 0.3;
+
+    // when angry the whole page follows the eye: green → amber → red (buttons, corners, grid, seams, glow)
+    seamMat.color.copy(tmpColor); ledMat.color.copy(tmpColor);
+    portDiscs.forEach((m) => m.color.copy(tmpColor).multiplyScalar(0.75));
+    under.color.copy(tmpColor); shadow.material.color.copy(tmpColor);
+    const themeHex = '#' + tmpColor.getHexString();
+    if (themeHex !== lastTheme) { lastTheme = themeHex; document.documentElement.style.setProperty('--green', themeHex); }
+    const gridLevel = Math.round(angerVis * 12);
+    if (gridLevel !== lastGridLevel) {
+      lastGridLevel = gridLevel;
+      gridRGB = Math.round(tmpColor.r * 255) + ',' + Math.round(tmpColor.g * 255) + ',' + Math.round(tmpColor.b * 255);
+      drawGrid(gridW, gridH);
+    }
+
+    roAngle.textContent = `${Math.round(THREE.MathUtils.radToDeg(look.y))}° / ${Math.round(THREE.MathUtils.radToDeg(-look.x))}°`;
+    roAnger.style.width = `${Math.round(Math.min(1, Math.max(angerVis, agitation / 1.5)) * 100)}%`;
+
+    if (composer) composer.render(); else renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+
+
+</body></html>
